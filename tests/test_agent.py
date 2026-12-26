@@ -9,7 +9,7 @@ import time
 import httpx
 import pytest
 
-from app.consent import is_yes, mentioned_allergens
+from app.consent import is_yes, mentioned_allergens, stated_budget
 
 
 def free_port():
@@ -93,3 +93,19 @@ def test_reading_the_users_words():
     assert mentioned_allergens("I am allergic to soy and dairy") == {"soy", "dairy"}
     assert mentioned_allergens("peanut free, no egg") == {"peanut", "egg"}
     assert mentioned_allergens("I want prawn curry") == set()
+
+
+def test_typed_budget_is_enforced_in_code(server):
+    me = Person(server)
+    events = me.say("one dosa under 10")
+    assert not [e for e in events if e["type"] == "preview"]
+    assert me.http.get("/api/cart").json()["items"] == []
+
+
+def test_reading_a_budget():
+    assert stated_budget("a dessert under 150") == 150
+    assert stated_budget("spicy under ₹300 in 30 min") == 300
+    assert stated_budget("300 rupees ke andar") == 300
+    assert stated_budget("below Rs. 2,500") == 2500
+    assert stated_budget("deliver within 30 minutes") is None
+    assert stated_budget("2 dosas") is None

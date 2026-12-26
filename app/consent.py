@@ -28,3 +28,17 @@ def mentioned_allergens(message: str) -> set[str]:
         for match in re.finditer(rf"\b{pattern}\b", message.lower()):
             found.update(g for g in match.groups() if g)
     return {"peanut" if w == "mungfali" else w for w in found}
+
+
+_BEFORE = r"(?:under|below|within|less than|upto|up to|max(?:imum)?|budget(?: is| of)?)"
+_MONEY = r"(?:₹|rs\.?|inr)?"
+_BUDGETS = re.compile(
+    rf"\b{_BEFORE}\s*{_MONEY}\s*(\d{{2,6}})\b(?!\s*(?:min|km))"
+    r"|\b(\d{2,6})\s*(?:rupees?|rs)?\s*(?:ke andar|se kam|tak)\b")
+
+
+def stated_budget(message: str) -> int | None:
+    """A rupee limit the user typed, like "under 150" or "300 ke andar"."""
+    text = re.sub(r"(?<=\d),(?=\d)", "", message.lower())
+    found = [int(a or b) for a, b in _BUDGETS.findall(text)]
+    return found[-1] if found else None
