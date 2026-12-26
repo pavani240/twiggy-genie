@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Twiggy Genie</title>
+<style>
+  *{box-sizing:border-box} body{font:15px system-ui,sans-serif;margin:0;background:#f6f5f2;color:#1d1d1f}
+  header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:#e4572e;color:#fff}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px;max-width:1000px;margin:auto;padding:12px}
+  @media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
+  section{background:#fff;border:1px solid #ddd;border-radius:12px;padding:12px}
+  input,select,button{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid #bbb}
+  button{background:#e4572e;color:#fff;border:0;cursor:pointer} button.alt{background:#eee;color:#222}
+  form label{display:block;margin:8px 0} form input,form select{width:100%}
+  #log{height:60vh;overflow-y:auto} .msg{white-space:pre-wrap;margin:8px 0;padding:8px 12px;border-radius:12px;max-width:85%}
+  .me{background:#e4572e;color:#fff;margin-left:auto} .bot{background:#f0efec}
+  details{font-size:12px;color:#666;margin:4px 0} pre{white-space:pre-wrap;max-height:160px;overflow:auto}
+  #bar{display:flex;gap:6px;margin-top:8px} #text{flex:1;min-width:0}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><b>Twiggy Genie</b><span><button id="profileBtn" class="alt" hidden>Profile</button>
+  <button id="logout" class="alt" hidden>Log out</button></span></header>
+<main>
+  <section id="account" style="grid-column:1/-1">
+    <form id="form">
+      <div id="creds">
+        <label>Email <input name="email" type="email" autocomplete="username"></label>
+        <label>Password (8+ characters) <input name="password" type="password" autocomplete="current-password"></label>
+      </div>
+      <label>Diet <select name="diet"><option>veg</option><option>jain</option><option>eggetarian</option><option>nonveg</option></select></label>
+      <label>Allergens, comma separated <input name="allergens" placeholder="peanut, dairy"></label>
+      <label>City <select name="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select></label>
+      <label>Address <input name="address"></label>
+      <label>Default budget (₹) <input name="budget" type="number" min="1" value="500"></label>
+      <button id="save" value="signup">Sign up</button>
+      <button id="loginBtn" value="login" class="alt">Log in</button>
+      <p id="error" role="alert"></p>
+    </form>
+  </section>
+  <section id="chat" hidden>
+    <div id="log" aria-live="polite"></div>
+    <div id="bar">
+      <button id="mic" class="alt" title="Speak">🎤</button>
+      <input id="text" placeholder="Order something spicy under ₹300" maxlength="500">
+      <button id="send">Send</button>
+    </div>
+    <label><input type="checkbox" id="speak"> Read replies aloud</label>
+    <button id="reset" class="alt">New chat</button>
+  </section>
+  <section id="side" hidden>
+    <h3>Cart</h3><div id="cart"></div>
+    <button id="yes" hidden>Yes, place order</button>
+    <h3>Orders</h3><div id="orders"></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let token = null, busy = false, watching = new Set();
+try { token = localStorage.getItem("token"); } catch {}
+
+function el(tag, text, cls) {              // textContent only: no HTML injection
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+function add(node) { $("log").append(node); $("log").scrollTop = $("log").scrollHeight; return node; }
+async function api(path, method = "GET", body) {
+  const r = await fetch(path, {method, headers: {"Content-Type": "application/json",
+    ...(token && {Authorization: "Bearer " + token})}, body: body && JSON.stringify(body)});
+  if (r.status === 401 && token) { signOut(); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || (typeof data.detail === "string" ? data.detail : "Please check the form."));
+  return data;
+}
+async function readEvents(response, handle) {   // Server-Sent Events over fetch
+  if (!response.ok) throw new Error("Request failed");
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) return;
+    buffer += decoder.decode(value, {stream: true});
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop();
+    for (const p of parts) if (p.startsWith("data: ")) handle(JSON.parse(p.slice(6)));
+  }
+}
+function setToken(t) { token = t; try { t ? localStorage.setItem("token", t) : localStorage.removeItem("token"); } catch {} }
+function signOut() { setToken(null); location.reload(); }
+
+async function refresh() {
+  const cart = await api("/api/cart");
+  $("cart").replaceChildren(...cart.items.map(i => el("p", `${i.qty} × ${i.name}  ₹${i.qty * i.price}`)),
+    el("b", cart.items.length ? `Total ₹${cart.total}` : "Empty"));
+  if (!cart.items.length) $("yes").hidden = true;
+  const orders = await api("/api/orders");
+  $("orders").replaceChildren(...orders.map(o => {
+    const p = el("p", `#${o.order_id} ₹${o.total} ${o.status} `);
+    if (["PLACED", "ACCEPTED"].includes(o.status)) {
+      const b = el("button", "Cancel", "alt");
+      b.onclick = async () => { try { await api(`/api/orders/${o.order_id}/cancel`, "POST"); } catch (e) { add(el("div", e.message, "msg bot")); } refresh(); };
+      p.append(b);
+    }
+    if (!["DELIVERED", "CANCELLED"].includes(o.status)) watch(o.order_id, o.status);
+    return p;
+  }));
+}
+async function watch(id, known) {
+  if (watching.has(id)) return;
+  watching.add(id);
+  try {
+    const r = await fetch(`/api/orders/${id}/events`, {headers: {Authorization: "Bearer " + token}});
+    await readEvents(r, e => {
+      if (e.status !== known) { known = e.status; add(el("div", `Order #${id}: ${e.status.replaceAll("_", " ")}`, "msg bot")); refresh(); }
+    });
+  } catch {} finally { watching.delete(id); }
+}
+async function send(text) {
+  if (!text.trim() || busy) return;
+  busy = true; $("send").disabled = $("yes").disabled = true; $("yes").hidden = true; $("text").value = "";
+  add(el("div", text, "msg me"));
+  let bubble = null, said = "";
+  try {
+    const r = await fetch("/api/chat", {method: "POST", body: JSON.stringify({message: text}),
+      headers: {"Content-Type": "application/json", Authorization: "Bearer " + token}});
+    await readEvents(r, e => {
+      if (e.type === "text") { bubble ||= add(el("div", "", "msg bot")); bubble.textContent += bubble.textContent ? e.delta : e.delta.trimStart(); said += e.delta; }
+      if (e.type === "tool") { bubble = null; const d = add(el("details")); d.append(el("summary", "🔧 " + e.name), el("pre", JSON.stringify(e.args))); }
+      if (e.type === "tool_result") {
+        const d = $("log").lastElementChild;
+        d.querySelector("summary").textContent += e.ok ? " ✓" : " ✗";
+        d.append(el("pre", JSON.stringify(e.data, null, 1)));
+        refresh();
+      }
+      if (e.type === "preview") $("yes").hidden = false;
+      if (e.type === "error") add(el("div", e.message, "msg bot"));
+    });
+    if ($("speak").checked && window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(said));
+  } catch (err) { add(el("div", err.message, "msg bot")); }
+  busy = false; $("send").disabled = $("yes").disabled = false; refresh();
+}
+async function start(showProfile) {
+  $("account").hidden = !showProfile; $("creds").hidden = !!token; $("loginBtn").hidden = !!token;
+  $("save").textContent = token ? "Save" : "Sign up";
+  if (!token) return;
+  $("chat").hidden = $("side").hidden = $("logout").hidden = $("profileBtn").hidden = false;
+  const p = await api("/api/profile"), f = $("form").elements;
+  for (const k of ["diet", "address", "budget"]) f[k].value = p[k];
+  if (p.city) f.city.value = p.city;
+  f.allergens.value = p.allergens.join(", ");
+  refresh();
+}
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  const d = Object.fromEntries(new FormData(e.target));
+  d.allergens = d.allergens.split(",").map(a => a.trim()).filter(Boolean);
+  d.budget = Number(d.budget);
+  try {
+    if (token) await api("/api/profile", "PUT", d);
+    else setToken((await api(e.submitter.value === "login" ? "/api/login" : "/api/signup", "POST", d)).token);
+    $("error").textContent = "";
+    await start(false);
+  } catch (err) { $("error").textContent = err.message; }
+};
+$("send").onclick = () => send($("text").value);
+$("text").onkeydown = e => { if (e.key === "Enter") send($("text").value); };
+$("yes").onclick = () => send("yes");
+$("logout").onclick = signOut;
+$("profileBtn").onclick = () => { $("account").hidden = !$("account").hidden; };
+$("reset").onclick = async () => { await api("/api/chat", "DELETE"); $("log").replaceChildren(); $("yes").hidden = true; };
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (Speech) $("mic").onclick = () => {
+  const rec = new Speech();
+  rec.lang = "en-IN";                       // Indian English, handles Hinglish words
+  rec.onresult = e => send(e.results[0][0].transcript);
+  rec.start();
+};
+else $("mic").hidden = true;
+start(!token);
+</script>
+</body>
+</html>
