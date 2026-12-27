@@ -38,7 +38,7 @@ account, so sign up for your own if someone else is testing.
 | Hinglish | Built, not measured by the evals |
 | Typed delivery time and kind of food | Left to the model |
 | Group orders | Not built |
-| Claude Desktop or Cursor connection | Not tested |
+
 
 ## Setup
 Python 3.12 or newer. Variables are listed in `.env.example` (it is not loaded
@@ -94,16 +94,15 @@ Create a Neon database, then a Render web service from this repo (`render.yaml`)
 Set `DATABASE_URL` and `GEMINI_API_KEY`. The first start loads the dataset.
 
 ## AI usage log
-- **Claude (Anthropic)** wrote most of the code, tests and documents from the brief and
-  dataset, guided the setup and deployment, and helped read errors and eval results.
-- **Another AI tool** was used to draft the build request. A second generated version of
-  the project was compared and not used.
-- **Gemini** is the model that runs Genie.
-- **My part:** ran and tested it on Windows, set up GitHub, Neon and Render, applied fixes,
-  ran the live evals and reported what failed.
-- **What broke and was fixed:** tests could not import the app (`pytest.ini`); Gemini timed
-  out or returned 503 (fallback model); a dropped Neon connection made signup return 500
-  (`pool_pre_ping`); the model ignored a typed budget (check moved into code).
+I used an AI assistant to write the code, tests and documentation, and to
+help debug. I ran and tested the app, set up GitHub, Neon and Render, applied the fixes and
+ran the live evals. Gemini is the model that runs Genie.
+
+Problems found and fixed during the build:
+- Tests could not import the app: added `pytest.ini`.
+- Gemini timed out or returned 503: added a fallback model.
+- A dropped database connection made signup return 500: added `pool_pre_ping`.
+- The model ignored a typed budget: moved the check into code.
 
 ## Choices
 - Open or closed follows the dataset's `is_open` flag; `open_hours` is not applied.
