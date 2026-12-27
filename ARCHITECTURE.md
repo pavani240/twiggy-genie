@@ -30,9 +30,11 @@ One process is one deployment: no CORS, no second host, no build step.
 - External MCP clients call place_order themselves. The server proves a preview happened,
   but it cannot prove that the client's user said yes.
 - Allergen phrases are matched in English and a few Hinglish words only.
-- The stated budget in a chat message is followed by the model; code flags only the profile
-  budget and the ₹2,000 limit.
+- A budget typed in Genie chat is enforced in code (common English and Hinglish phrasings).
+  External MCP clients are only warned about the profile budget and held to the ₹2,000 rule.
+- A typed delivery time, and the kind of food (such as "dessert"), rely on the model.
 - One active token per user: logging in again signs out the other device.
 - Open or closed uses `is_open`, not `open_hours`. Travel is straight-line at 3 min per km.
 - `POST /api/eval/token` is public because the brief requires it.
 - Tables are created at startup; there are no migrations.
+- The database drops idle connections, so each pooled connection is pinged before use.
