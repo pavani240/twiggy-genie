@@ -26,6 +26,30 @@ One process is one deployment: no CORS, no second host, no build step.
 - **Allergens typed in chat** are added to the profile. Chat can tighten rules, never loosen them.
 - **Order simulator:** status is computed from elapsed time, so no background worker is needed.
 
+## Data model (app/db.py)
+| Table | Main fields | Notes |
+|---|---|---|
+| users | email, password_hash, token_hash, diet, allergens, city, address, budget, lat, lng | scrypt password; only a hash of the token is stored |
+| restaurants | id, name, city, cuisine, is_open, lat, lng, rating, description | description is untrusted |
+| dishes | id, restaurant_id, name, price, food_type, jain, allergens, spice_level, prep_minutes, rating | belongs to a restaurant |
+| cart_items | user_id, dish_id, qty | one restaurant per cart |
+| confirmations | id, user_id, cart_hash, expires_at, used | proof of a preview |
+| orders | id, user_id, items, total, placed_at, cancelled | status computed from placed_at |
+| chat_states | user_id, history, pending | recent turns and the preview awaiting "yes" |
+
+## Trade-offs
+- **One FastAPI app with plain HTML** instead of a separate frontend: one deployment and
+  less to break, but a simple UI.
+- **Order status from elapsed time** instead of a worker: nothing extra to run, but it is a
+  simulation and cannot react to real events.
+- **A strict whole-message "yes"**: an order is hard to place by accident, but an unusual
+  way of agreeing is not recognised.
+- **No restaurant descriptions for the model**: closes that injection route, but Genie cannot
+  use them to recommend.
+- **Gemini Flash-Lite with a fallback**: fast and cheap, but it sometimes chooses badly, so
+  safety rules do not depend on it.
+- **Free hosting**: no cost, but the app sleeps when idle; a scheduled ping keeps it awake.
+
 ## Limits
 - External MCP clients call place_order themselves. The server proves a preview happened,
   but it cannot prove that the client's user said yes.
